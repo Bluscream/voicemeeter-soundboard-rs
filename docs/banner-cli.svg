@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Command line: Plays a sound from a script or shortcut.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c2230"/>
+      <stop offset="1" stop-color="#05090d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="320" rx="24" fill="url(#bg)"/>
+  <g fill="none" stroke="#16384a" stroke-width="3" opacity="0.8">
+    <rect x="1020" y="40" width="72" height="56" rx="12"/>
+    <rect x="1104" y="40" width="72" height="56" rx="12"/>
+    <rect x="1188" y="40" width="72" height="56" rx="12"/>
+    <rect x="1020" y="106" width="72" height="56" rx="12"/>
+    <rect x="1188" y="106" width="72" height="56" rx="12"/>
+    <rect x="1020" y="172" width="72" height="56" rx="12"/>
+    <rect x="1104" y="172" width="72" height="56" rx="12"/>
+    <rect x="1188" y="172" width="72" height="56" rx="12"/>
+    <rect x="1020" y="238" width="72" height="56" rx="12"/>
+    <rect x="1104" y="238" width="72" height="56" rx="12"/>
+    <rect x="1188" y="238" width="72" height="56" rx="12"/>
+  </g>
+  <rect x="1104" y="106" width="72" height="56" rx="12" fill="#55a55f" stroke="#b6f0bd" stroke-width="3"/>
+  <g transform="translate(64 64) scale(0.75)">
+<defs>
+    <linearGradient id="logo-face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.45" stop-color="#2f6b30"/>
+      <stop offset="0.72" stop-color="#55a55f"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="48" fill="#17181c"/>
+  <rect x="24" y="24" width="208" height="208" rx="34" fill="url(#logo-face)" stroke="#b6f0bd" stroke-width="8"/>
+  <g fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M58 92l36 36-36 36"/>
+    <path d="M106 180h32"/>
+    <path d="M150 104a34 34 0 0 1 0 44"/>
+    <path d="M178 80a70 70 0 0 1 0 92"/>
+  </g>
+  </g>
+  <g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="300" y="150" font-size="66" font-weight="800" fill="#eafaff">Command line</text>
+    <text x="302" y="204" font-size="30" fill="#8fe6f7">Plays a sound from a script or shortcut.</text>
+    <text x="302" y="248" font-size="22" fill="#5a9db3">voicemeeter-soundboard-rs-cli</text>
+  </g>
+</svg>

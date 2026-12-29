@@ -3914,6 +3914,7 @@ dependencies = [
  "macro-deck-core",
  "serde",
  "tempfile",
+ "winresource",
 ]
 
 [[package]]

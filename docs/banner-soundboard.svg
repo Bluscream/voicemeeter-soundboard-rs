@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Soundboard: Turns a folder of sounds into buttons.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c2230"/>
+      <stop offset="1" stop-color="#05090d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="320" rx="24" fill="url(#bg)"/>
+  <g fill="none" stroke="#16384a" stroke-width="3" opacity="0.8">
+    <rect x="1020" y="40" width="72" height="56" rx="12"/>
+    <rect x="1104" y="40" width="72" height="56" rx="12"/>
+    <rect x="1188" y="40" width="72" height="56" rx="12"/>
+    <rect x="1020" y="106" width="72" height="56" rx="12"/>
+    <rect x="1188" y="106" width="72" height="56" rx="12"/>
+    <rect x="1020" y="172" width="72" height="56" rx="12"/>
+    <rect x="1104" y="172" width="72" height="56" rx="12"/>
+    <rect x="1188" y="172" width="72" height="56" rx="12"/>
+    <rect x="1020" y="238" width="72" height="56" rx="12"/>
+    <rect x="1104" y="238" width="72" height="56" rx="12"/>
+    <rect x="1188" y="238" width="72" height="56" rx="12"/>
+  </g>
+  <rect x="1104" y="106" width="72" height="56" rx="12" fill="#16a3c4" stroke="#8fe6f7" stroke-width="3"/>
+  <g transform="translate(64 64) scale(0.75)">
+<defs>
+    <linearGradient id="logo-face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.45" stop-color="#056a82"/>
+      <stop offset="0.72" stop-color="#16a3c4"/>
+    </linearGradient>
+  </defs>
+  <circle cx="128" cy="128" r="124" fill="#17181c"/>
+  <circle cx="128" cy="128" r="108" fill="url(#logo-face)" stroke="#8fe6f7" stroke-width="8"/>
+  <path d="M58 104h30l38-34v116l-38-34H58z" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+  <g fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round">
+    <path d="M152 100a40 40 0 0 1 0 56"/>
+    <path d="M178 76a74 74 0 0 1 0 104"/>
+  </g>
+  </g>
+  <g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="300" y="150" font-size="66" font-weight="800" fill="#eafaff">Soundboard</text>
+    <text x="302" y="204" font-size="30" fill="#8fe6f7">Turns a folder of sounds into buttons.</text>
+    <text x="302" y="248" font-size="22" fill="#5a9db3">voicemeeter-soundboard-rs-gui</text>
+  </g>
+</svg>
