@@ -1,0 +1,21 @@
+[package]
+name = "macro-buttons"
+description = "Macro button pad, compatible with Voicemeeter MacroButtons maps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+macro-deck-core.workspace = true
+macro-deck-ui.workspace = true
+anyhow.workspace = true
+directories.workspace = true
+eframe.workspace = true
+log.workspace = true
+rfd.workspace = true
+serde.workspace = true

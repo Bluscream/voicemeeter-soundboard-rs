@@ -1,0 +1,47 @@
+[workspace]
+members = ["crates/*", "apps/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+too_many_lines = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.lints.rust]
+# Not "forbid": one function in core's Voicemeeter backend has to call the C DLL.
+unsafe_code = "deny"
+
+[workspace.dependencies]
+macro-deck-core = { path = "crates/core" }
+macro-deck-ui = { path = "crates/ui" }
+anyhow = "1"
+directories = "6"
+# glow instead of the default wgpu: smaller binary and faster start for a flat 2D grid.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
+env_logger = "0.11"
+global-hotkey = "0.11"
+log = "0.4"
+notify = "9"
+rfd = "0.18"
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+toml = "0.9"
+# Not on crates.io; pinned to the v0.2.0 line so its panel changes cannot break this build.
+wayvr-soundboard-core = { git = "https://github.com/Bluscream/wayvr-soundboard", rev = "1a2f47d2b0ea4777348162877daa35dd9faf8ed0" }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
