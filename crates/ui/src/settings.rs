@@ -1,6 +1,6 @@
 //! Settings both apps have, and the form for them.
 
-use eframe::egui::{self, ComboBox, DragValue, Grid, Slider, TextEdit, Ui};
+use eframe::egui::{ComboBox, DragValue, Grid, Slider, TextEdit, Ui};
 use macro_deck_core::{BackendKind, GridSpec, LocalSettings, OutputSettings, VbanSettings};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,9 @@ pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String])
         ui.end_row();
         ui.label("Gap between buttons");
         ui.add(Slider::new(&mut layout.gap, 0.0..=40.0).step_by(1.0));
+        ui.end_row();
+        ui.label("Button rounding");
+        percent(ui, &mut layout.rounding, 1.0);
         ui.end_row();
     });
     ui.checkbox(&mut settings.always_on_top, "Always on top");
@@ -91,7 +94,7 @@ fn local(ui: &mut Ui, local: &mut LocalSettings, devices: &[String]) {
         device(ui, "send", &mut local.send_device, "Nobody", devices);
         ui.end_row();
         ui.label("Send volume");
-        volume(ui, &mut local.send_volume);
+        percent(ui, &mut local.send_volume, 1.5);
         ui.end_row();
         ui.label("Listen on");
         device(
@@ -103,7 +106,7 @@ fn local(ui: &mut Ui, local: &mut LocalSettings, devices: &[String]) {
         );
         ui.end_row();
         ui.label("Listen volume");
-        volume(ui, &mut local.listen_volume);
+        percent(ui, &mut local.listen_volume, 1.5);
         ui.end_row();
     });
     ui.checkbox(&mut local.overlap, "Let sounds overlap");
@@ -127,8 +130,15 @@ fn device(ui: &mut Ui, id: &str, chosen: &mut String, none: &str, devices: &[Str
         });
 }
 
-fn volume(ui: &mut Ui, volume: &mut f32) {
+/// A slider that shows a fraction as a percentage, also when a number is typed in.
+fn percent(ui: &mut Ui, value: &mut f32, max: f32) {
     ui.add(
-        egui::Slider::new(volume, 0.0..=1.5).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)),
+        Slider::new(value, 0.0..=max)
+            .step_by(0.01)
+            .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+            .custom_parser(|text| {
+                let number = text.trim().trim_end_matches('%').trim();
+                number.parse::<f64>().ok().map(|v| v / 100.0)
+            }),
     );
 }

@@ -11,7 +11,11 @@ use macro_deck_ui::{Deck, DeckSettings, Saver};
 use serde::{Deserialize, Serialize};
 
 fn main() -> anyhow::Result<()> {
-    macro_deck_ui::run("soundboard", "Soundboard", Soundboard::new)
+    macro_deck_ui::run(
+        "voicemeeter-soundboard-rs",
+        "Voicemeeter Soundboard",
+        Soundboard::new,
+    )
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

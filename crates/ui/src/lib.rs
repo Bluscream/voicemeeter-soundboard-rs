@@ -1,8 +1,10 @@
 //! Shared egui parts of the macro-deck apps: the button grid, settings, shortcuts, and startup.
 
 mod app;
+mod curve;
 mod grid;
 mod hotkeys;
+mod outline;
 mod paint;
 mod settings;
 mod shell;

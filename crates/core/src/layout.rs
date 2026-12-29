@@ -15,6 +15,8 @@ pub struct GridSpec {
     /// Buttons never get narrower than this; the page scrolls instead.
     pub min_width: f32,
     pub gap: f32,
+    /// Shape of the buttons, from 0 (rectangle) to 1 (circle).
+    pub rounding: f32,
 }
 
 impl Default for GridSpec {
@@ -23,6 +25,7 @@ impl Default for GridSpec {
             per_page: None,
             min_width: 96.0,
             gap: 8.0,
+            rounding: 0.1,
         }
     }
 }
@@ -61,6 +64,8 @@ impl GridSpec {
     /// With pages, a full page is assumed so that the last page keeps the same button size.
     #[must_use]
     pub fn fit(&self, avail_width: f32, avail_height: f32, count: usize) -> GridFit {
+        // Round buttons are as wide as they are high.
+        let aspect = ASPECT + (1.0 - ASPECT) * self.rounding.clamp(0.0, 1.0).powi(2);
         let slots = self.per_page.unwrap_or(count).max(1);
         let cell = |space: f32, n: usize| (space - self.gap * (as_f32(n) - 1.0)) / as_f32(n);
 
@@ -71,7 +76,7 @@ impl GridSpec {
                 break;
             }
             let height = cell(avail_height, slots.div_ceil(columns));
-            let size = width.min(height * ASPECT);
+            let size = width.min(height * aspect);
             if size > best.0 {
                 best = (size, columns);
             }
@@ -83,7 +88,7 @@ impl GridSpec {
                 columns,
                 rows,
                 width: cell(avail_width, columns).min(MAX_WIDTH),
-                height: cell(avail_height, rows).min(MAX_WIDTH / ASPECT),
+                height: cell(avail_height, rows).min(MAX_WIDTH / aspect),
                 scrolls: false,
             };
         }
@@ -96,7 +101,7 @@ impl GridSpec {
             columns,
             rows: slots.div_ceil(columns),
             width,
-            height: width / ASPECT,
+            height: width / aspect,
             scrolls: true,
         }
     }

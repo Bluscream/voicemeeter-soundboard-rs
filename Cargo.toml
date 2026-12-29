@@ -37,6 +37,7 @@ serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"
 toml = "0.9"
+unicode-segmentation = "1.14"
 # Not on crates.io; pinned to the v0.2.0 line so its panel changes cannot break this build.
 wayvr-soundboard-core = { git = "https://github.com/Bluscream/wayvr-soundboard", rev = "1a2f47d2b0ea4777348162877daa35dd9faf8ed0" }
 

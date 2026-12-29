@@ -13,7 +13,11 @@ use serde::{Deserialize, Serialize};
 use editor::{Editor, Outcome};
 
 fn main() -> anyhow::Result<()> {
-    macro_deck_ui::run("macro-buttons", "Macro Buttons", MacroButtons::new)
+    macro_deck_ui::run(
+        "voicemeeter-macro-deck-rs",
+        "Voicemeeter Macro Deck",
+        MacroButtons::new,
+    )
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

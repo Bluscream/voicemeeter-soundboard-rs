@@ -1888,20 +1888,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
-name = "macro-buttons"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "directories",
- "eframe",
- "log",
- "macro-deck-core",
- "macro-deck-ui",
- "rfd",
- "serde",
-]
-
-[[package]]
 name = "macro-deck-core"
 version = "0.1.0"
 dependencies = [
@@ -1931,6 +1917,7 @@ dependencies = [
  "rfd",
  "serde",
  "toml",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -3304,19 +3291,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "soundboard"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "log",
- "macro-deck-core",
- "macro-deck-ui",
- "rfd",
- "serde",
-]
-
-[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3815,6 +3789,33 @@ dependencies = [
  "thiserror 2.0.27",
  "tracing",
  "winreg",
+]
+
+[[package]]
+name = "voicemeeter-macro-deck-rs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "directories",
+ "eframe",
+ "log",
+ "macro-deck-core",
+ "macro-deck-ui",
+ "rfd",
+ "serde",
+]
+
+[[package]]
+name = "voicemeeter-soundboard-rs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "log",
+ "macro-deck-core",
+ "macro-deck-ui",
+ "rfd",
+ "serde",
 ]
 
 [[package]]

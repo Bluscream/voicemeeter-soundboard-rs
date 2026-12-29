@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use eframe::egui::{self, Id, Key, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
 use macro_deck_core::{Button, ButtonKind, GridFit, GridSpec};
 
+use crate::outline::Outline;
 use crate::paint::{self, Look};
 
 const PAGER_HEIGHT: f32 = 30.0;
@@ -77,13 +78,15 @@ impl GridState {
                     ui,
                     fit.height,
                     range.len().div_ceil(fit.columns),
-                    |ui, rows| self.rows(ui, &fit, rows, range, buttons, &mut events),
+                    |ui, rows| {
+                        self.rows(ui, (&fit, spec.rounding), rows, range, buttons, &mut events);
+                    },
                 );
         } else {
             ui.allocate_ui(space, |ui| {
                 ui.set_min_size(space);
                 let rows = 0..range.len().div_ceil(fit.columns);
-                self.rows(ui, &fit, rows, range, buttons, &mut events);
+                self.rows(ui, (&fit, spec.rounding), rows, range, buttons, &mut events);
             });
         }
 
@@ -105,7 +108,7 @@ impl GridState {
     fn rows(
         &mut self,
         ui: &mut Ui,
-        fit: &GridFit,
+        (fit, rounding): (&GridFit, f32),
         rows: std::ops::Range<usize>,
         range: std::ops::Range<usize>,
         buttons: &[Button],
@@ -116,7 +119,7 @@ impl GridState {
             let end = (start + fit.columns).min(range.end);
             ui.horizontal(|ui| {
                 for (index, button) in buttons.iter().enumerate().take(end).skip(start) {
-                    self.button(ui, fit, index, button, events);
+                    self.button(ui, (fit, rounding), index, button, events);
                 }
             });
         }
@@ -125,17 +128,23 @@ impl GridState {
     fn button(
         &mut self,
         ui: &mut Ui,
-        fit: &GridFit,
+        (fit, rounding): (&GridFit, f32),
         index: usize,
         button: &Button,
         events: &mut Vec<GridEvent>,
     ) {
         let (_, rect) = ui.allocate_space(vec2(fit.width, fit.height));
         let response = ui.interact(rect, Id::unique(("deck-button", index)), Sense::click());
+        let outline = Outline::new(rect, rounding);
+        // Outside a round shape, a press in the corner of the cell must do nothing.
+        let over = response.contains_pointer()
+            && ui
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|pos| outline.contains(pos));
         let (pressed, released) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released()));
 
-        if pressed && response.contains_pointer() {
+        if pressed && over {
             self.held = Some(index);
             events.push(self.press(index, button.kind));
         } else if response.clicked() && !released {
@@ -143,16 +152,16 @@ impl GridState {
             events.push(self.press(index, button.kind));
             events.extend(self.release(index, button.kind));
         }
-        if response.secondary_clicked() {
+        if response.secondary_clicked() && over {
             events.push(GridEvent::Secondary(index));
         }
 
         let look = Look {
-            hovered: response.hovered(),
+            hovered: response.hovered() && over,
             lit: self.lit.contains(&index),
             focused: response.has_focus(),
         };
-        let cut = paint::button(ui, rect, button, look);
+        let cut = paint::button(ui, outline, button, look, rounding);
         let label = || {
             format!("{} {}", button.subname, button.name)
                 .trim()

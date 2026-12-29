@@ -1,13 +1,16 @@
-# macro-deck
+# voicemeeter-macro-deck-rs
 
-Two small desktop apps built on the same Rust and egui code:
+Two small desktop apps for use with [Voicemeeter](https://vb-audio.com/Voicemeeter/), built on the same Rust and egui code:
 
-- **soundboard** turns a folder of sound files into buttons and follows changes to the folder.
-- **macro-buttons** is a pad of programmable buttons that can import maps from Voicemeeter's
+- **voicemeeter-soundboard-rs** turns a folder of sound files into buttons and follows changes to the folder.
+- **voicemeeter-macro-deck-rs** is a pad of programmable buttons that can import maps from Voicemeeter's
   MacroButtons, without its limit of 80 buttons.
 
 The buttons scale with the window. They are either all on one page, which scrolls when they
-would get too small, or split into pages.
+would get too small, or split into pages. The *Button rounding* setting goes from rectangles to
+circles; from 50 % on, the text curves around the emoji.
+
+This is an independent project, not made or endorsed by VB-Audio.
 
 ## Soundboard
 

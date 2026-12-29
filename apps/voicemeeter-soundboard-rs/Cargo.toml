@@ -1,6 +1,6 @@
 [package]
-name = "macro-buttons"
-description = "Macro button pad, compatible with Voicemeeter MacroButtons maps."
+name = "voicemeeter-soundboard-rs"
+description = "Soundboard that builds itself from a folder of sound files."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,6 @@ workspace = true
 macro-deck-core.workspace = true
 macro-deck-ui.workspace = true
 anyhow.workspace = true
-directories.workspace = true
 eframe.workspace = true
 log.workspace = true
 rfd.workspace = true
