@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 /// Stops the recorder and unloads its file, as the usual `MacroButtons` "Stop" button does.
 pub const STOP: &str = "Recorder.stop=1;Command.Eject=1;";
 
+/// Before a play script: repeat the file until stopped. Stays on until [`LOOP_OFF`].
+pub const LOOP_ON: &str = "Recorder.mode.Loop=1;";
+pub const LOOP_OFF: &str = "Recorder.mode.Loop=0;";
+
 /// The script `MacroButtons` uses to play a file. `None` when the path cannot be written in a
 /// script (it is not Unicode, or contains a quote or line break).
 #[must_use]
@@ -15,6 +19,26 @@ pub fn play(path: &Path) -> Option<String> {
         return None;
     }
     Some(format!("Recorder.load=\"{text}\";Recorder.play=1;"))
+}
+
+/// Whether a script starts a sound.
+#[must_use]
+pub fn plays(script: &str) -> bool {
+    statements(script)
+        .into_iter()
+        .any(|s| RecorderCommand::parse(s) == Some(RecorderCommand::Play))
+}
+
+/// The file that a script loads; the last one if there are several.
+#[must_use]
+pub fn sound_file(script: &str) -> Option<PathBuf> {
+    statements(script)
+        .into_iter()
+        .rev()
+        .find_map(|s| match RecorderCommand::parse(s) {
+            Some(RecorderCommand::Load(path)) => Some(path),
+            _ => None,
+        })
 }
 
 /// Splits a script at `;`, `,` and line breaks, except inside quotes and parentheses.
@@ -45,6 +69,8 @@ pub enum RecorderCommand {
     Load(PathBuf),
     Play,
     Stop,
+    /// Whether sounds started from now on repeat.
+    Loop(bool),
 }
 
 impl RecorderCommand {
@@ -55,6 +81,7 @@ impl RecorderCommand {
         let value = value.trim();
         match key.trim().to_ascii_lowercase().as_str() {
             "recorder.load" => Some(Self::Load(value.trim_matches('"').into())),
+            "recorder.mode.loop" => Some(Self::Loop(is_on(value))),
             "recorder.play" if is_on(value) => Some(Self::Play),
             "recorder.play" => Some(Self::Stop),
             "recorder.stop" | "command.eject" if is_on(value) => Some(Self::Stop),
@@ -85,6 +112,14 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_sound_file() {
+        let path = Path::new("/a, b/Mortar - 💣.mp3");
+        let script = play(path).unwrap_or_default();
+        assert_eq!(sound_file(&script).as_deref(), Some(path));
+        assert_eq!(sound_file(STOP), None);
+    }
+
+    #[test]
     fn separators_inside_quotes_do_not_split() {
         assert_eq!(
             statements("Recorder.load=\"C:\\a, b; c.mp3\"; Recorder.play=1;\n"),
@@ -108,6 +143,18 @@ mod tests {
             .map(RecorderCommand::parse)
             .collect();
         assert_eq!(stop, vec![Some(RecorderCommand::Stop); 2]);
+        let looped: Vec<_> = [LOOP_ON, LOOP_OFF]
+            .iter()
+            .flat_map(|s| statements(s))
+            .map(RecorderCommand::parse)
+            .collect();
+        assert_eq!(
+            looped,
+            [
+                Some(RecorderCommand::Loop(true)),
+                Some(RecorderCommand::Loop(false))
+            ]
+        );
         assert_eq!(RecorderCommand::parse("Strip[0].mute=1"), None);
     }
 }

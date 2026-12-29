@@ -6,16 +6,32 @@ mod editor;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, CentralPanel, Panel};
-use macro_deck_core::{Button, macrobuttons};
-use macro_deck_ui::{Deck, DeckSettings, Hotkeys, Saver};
+use macro_deck_core::args::DeckArgs;
+use macro_deck_core::{Button, DeckSettings, macrobuttons};
+use macro_deck_ui::{Deck, Hotkeys, Saver, parse_arguments};
 use serde::{Deserialize, Serialize};
 
 use editor::{Editor, Outcome};
 
+const ICON: &[u8] = include_bytes!("../assets/icon.png");
+
+const TITLE: &str = "Voicemeeter Macro Deck";
+
+/// A pad of programmable buttons for Voicemeeter.
+#[derive(Debug, clap::Parser)]
+#[command(version)]
+struct Cli {
+    #[command(flatten)]
+    deck: DeckArgs,
+}
+
 fn main() -> anyhow::Result<()> {
+    let cli: Cli = parse_arguments(TITLE);
     macro_deck_ui::run(
         "voicemeeter-macro-deck-rs",
-        "Voicemeeter Macro Deck",
+        TITLE,
+        ICON,
+        &cli.deck.overrides(),
         MacroButtons::new,
     )
 }
@@ -25,6 +41,12 @@ fn main() -> anyhow::Result<()> {
 struct Config {
     deck: DeckSettings,
     buttons: Vec<Button>,
+}
+
+impl AsRef<DeckSettings> for Config {
+    fn as_ref(&self) -> &DeckSettings {
+        &self.deck
+    }
 }
 
 struct MacroButtons {
@@ -147,7 +169,7 @@ impl MacroButtons {
                 self.deck.stop();
             }
             self.deck.settings_button(ui);
-            ui.weak("Right-click a button to change it.");
+            ui.weak("Right-click a button to change it, middle-click to show its sound file and copy the path.");
         });
     }
 
@@ -211,6 +233,7 @@ impl MacroButtons {
 
 impl eframe::App for MacroButtons {
     fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.deck.update();
         let events = self.hotkeys.as_ref().map(Hotkeys::poll).unwrap_or_default();
         for (index, pressed) in events {
             let Some(kind) = self.config.buttons.get(index).map(|b| b.kind) else {
@@ -248,8 +271,13 @@ impl eframe::App for MacroButtons {
             self.message = e;
         }
     }
+}
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+impl Drop for MacroButtons {
+    fn drop(&mut self) {
+        if self.deck.has_unapplied(&self.config.deck) {
+            self.saver.mark_dirty();
+        }
         if let Err(e) = self.saver.save(&self.config) {
             log::error!("{e}");
         }

@@ -1,9 +1,11 @@
-//! The button grid: scales with the window, pages or scrolls, and reports presses.
+//! The button grid: always fits the window, optionally in pages, and reports presses.
 
 use std::collections::HashSet;
+use std::f64::consts::TAU;
+use std::time::Duration;
 
-use eframe::egui::{self, Id, Key, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
-use macro_deck_core::{Button, ButtonKind, GridFit, GridSpec};
+use eframe::egui::{self, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, vec2};
+use macro_deck_core::{Button, ButtonKind, GridSpec};
 
 use crate::outline::Outline;
 use crate::paint::{self, Look};
@@ -16,6 +18,8 @@ pub enum GridEvent {
     Off(usize),
     /// Right-clicked.
     Secondary(usize),
+    /// Clicked with the middle button.
+    Middle(usize),
 }
 
 #[derive(Debug, Default)]
@@ -25,6 +29,8 @@ pub struct GridState {
     held: Option<usize>,
     /// Buttons that are held or switched on, whatever caused it.
     lit: HashSet<usize>,
+    /// Scripts of the buttons that pulse. Not indices, which change with search and tabs.
+    pub(crate) pulsing: HashSet<String>,
 }
 
 impl GridState {
@@ -64,33 +70,28 @@ impl GridState {
             space.y -= PAGER_HEIGHT;
         }
         let range = spec.page_range(self.page, buttons.len());
-        let mut fit = spec.fit(space.x, space.y, buttons.len());
-
-        ui.spacing_mut().item_spacing = vec2(spec.gap, spec.gap);
-        if fit.scrolls {
-            let bar = ui.spacing().scroll.allocated_width();
-            fit = spec.fit(space.x - bar, space.y, buttons.len());
-            ScrollArea::vertical()
-                .id_salt(("deck-grid", self.page))
-                .auto_shrink(false)
-                .max_height(space.y)
-                .show_rows(
-                    ui,
-                    fit.height,
-                    range.len().div_ceil(fit.columns),
-                    |ui, rows| {
-                        self.rows(ui, (&fit, spec.rounding), rows, range, buttons, &mut events);
-                    },
-                );
-        } else {
-            ui.allocate_ui(space, |ui| {
-                ui.set_min_size(space);
-                let rows = 0..range.len().div_ceil(fit.columns);
-                self.rows(ui, (&fit, spec.rounding), rows, range, buttons, &mut events);
-            });
+        let fit = spec.fit(space.x, space.y, buttons.len());
+        let (_, area) = ui.allocate_space(space);
+        let step = vec2(fit.width + fit.gap, fit.height + fit.gap);
+        let mut corner = area.min;
+        for (place, index) in range.enumerate() {
+            if place > 0 {
+                corner.x += step.x;
+                if place % fit.columns == 0 {
+                    corner = egui::pos2(area.left(), corner.y + step.y);
+                }
+            }
+            let cell = Rect::from_min_size(corner, vec2(fit.width, fit.height));
+            self.button(
+                ui,
+                (cell, spec.rounding),
+                index,
+                &buttons[index],
+                &mut events,
+            );
         }
 
-        // Checked here rather than per button: the held one may have scrolled out of view.
+        // Checked here rather than per button: the held one may be gone after a change.
         if let Some(index) = self.held
             && !ui.input(|i| i.pointer.primary_down())
         {
@@ -105,35 +106,14 @@ impl GridState {
         events
     }
 
-    fn rows(
-        &mut self,
-        ui: &mut Ui,
-        (fit, rounding): (&GridFit, f32),
-        rows: std::ops::Range<usize>,
-        range: std::ops::Range<usize>,
-        buttons: &[Button],
-        events: &mut Vec<GridEvent>,
-    ) {
-        for row in rows {
-            let start = range.start + row * fit.columns;
-            let end = (start + fit.columns).min(range.end);
-            ui.horizontal(|ui| {
-                for (index, button) in buttons.iter().enumerate().take(end).skip(start) {
-                    self.button(ui, (fit, rounding), index, button, events);
-                }
-            });
-        }
-    }
-
     fn button(
         &mut self,
         ui: &mut Ui,
-        (fit, rounding): (&GridFit, f32),
+        (rect, rounding): (Rect, f32),
         index: usize,
         button: &Button,
         events: &mut Vec<GridEvent>,
     ) {
-        let (_, rect) = ui.allocate_space(vec2(fit.width, fit.height));
         let response = ui.interact(rect, Id::unique(("deck-button", index)), Sense::click());
         let outline = Outline::new(rect, rounding);
         // Outside a round shape, a press in the corner of the cell must do nothing.
@@ -155,21 +135,26 @@ impl GridState {
         if response.secondary_clicked() && over {
             events.push(GridEvent::Secondary(index));
         }
+        if response.middle_clicked() && over {
+            events.push(GridEvent::Middle(index));
+        }
 
+        let pulse = if self.pulsing.contains(&button.on) {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            pulse_at(ui.input(|i| i.time))
+        } else {
+            0.0
+        };
         let look = Look {
+            pulse,
             hovered: response.hovered() && over,
             lit: self.lit.contains(&index),
             focused: response.has_focus(),
         };
         let cut = paint::button(ui, outline, button, look, rounding);
-        let label = || {
-            format!("{} {}", button.subname, button.name)
-                .trim()
-                .to_owned()
-        };
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label()));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), button.label()));
         if cut {
-            response.on_hover_text(label());
+            response.on_hover_text(button.label());
         }
     }
 
@@ -199,6 +184,12 @@ impl GridState {
     }
 }
 
+/// Brightness of a pulsing button at `time` in seconds, from 0 to 1.
+#[allow(clippy::cast_possible_truncation)] // A value from 0 to 1 needs no more precision.
+fn pulse_at(time: f64) -> f32 {
+    (0.5 - 0.5 * (time * 1.2 * TAU).cos()) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +204,82 @@ mod tests {
         assert_eq!(grid.press(1, ButtonKind::Toggle), GridEvent::On(1));
         assert_eq!(grid.release(1, ButtonKind::Toggle), None);
         assert_eq!(grid.press(1, ButtonKind::Toggle), GridEvent::Off(1));
+    }
+
+    /// Moves the pointer to `pos` and clicks there, over several frames as a person would.
+    fn click(grid: &mut GridState, pos: egui::Pos2, button: egui::PointerButton) -> Vec<GridEvent> {
+        let ctx = egui::Context::default();
+        let spec = GridSpec {
+            rounding: 1.0,
+            ..GridSpec::default()
+        };
+        let buttons = [Button {
+            on: "x=1".into(),
+            ..Button::default()
+        }];
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let frames = [
+            vec![],
+            vec![egui::Event::PointerMoved(pos)],
+            vec![press(true)],
+            vec![press(false)],
+            vec![],
+        ];
+        let mut events = Vec::new();
+        for frame in frames {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(200.0, 200.0))),
+                events: frame,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| events.extend(grid.show(ui, &spec, &buttons)));
+            // Nothing is drawn, and egui insists on this being said.
+            output.textures_delta.clear();
+        }
+        events
+    }
+
+    #[test]
+    fn clicks_reach_round_buttons_but_not_their_corners() {
+        let center = egui::pos2(100.0, 100.0);
+        let corner = egui::pos2(12.0, 12.0);
+        let mut grid = GridState::default();
+        assert_eq!(
+            click(&mut grid, center, egui::PointerButton::Secondary),
+            [GridEvent::Secondary(0)]
+        );
+        assert_eq!(
+            click(&mut grid, center, egui::PointerButton::Middle),
+            [GridEvent::Middle(0)]
+        );
+        assert_eq!(
+            click(&mut grid, center, egui::PointerButton::Primary),
+            [GridEvent::On(0), GridEvent::Off(0)]
+        );
+        // The same while the button pulses, which is how a click ends a loop.
+        grid.pulsing.insert("x=1".into());
+        assert_eq!(
+            click(&mut grid, center, egui::PointerButton::Primary),
+            [GridEvent::On(0), GridEvent::Off(0)]
+        );
+        for button in [
+            egui::PointerButton::Primary,
+            egui::PointerButton::Secondary,
+            egui::PointerButton::Middle,
+        ] {
+            assert_eq!(click(&mut grid, corner, button), []);
+        }
+    }
+
+    #[test]
+    fn the_pulse_goes_up_and_down() {
+        assert!(pulse_at(0.0) < 0.01);
+        assert!(pulse_at(0.5 / 1.2) > 0.99);
+        assert!(pulse_at(1.0 / 1.2) < 0.01);
     }
 }

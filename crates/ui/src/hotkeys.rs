@@ -17,7 +17,7 @@ impl Hotkeys {
     /// Must be called on the main thread.
     ///
     /// # Errors
-    /// Returns an error when the system has no support, such as Linux without X11.
+    /// Returns an error when the system refuses.
     pub fn new(ctx: &egui::Context) -> Result<Self, global_hotkey::Error> {
         let manager = GlobalHotKeyManager::new()?;
         let (tx, events) = mpsc::channel();

@@ -1,7 +1,7 @@
 //! The window for changing one button.
 
 use eframe::egui::{self, ComboBox, Grid, RichText, TextEdit, Ui};
-use macro_deck_core::folder::EXTENSIONS;
+use macro_deck_core::library::EXTENSIONS;
 use macro_deck_core::{Button, ButtonColor, ButtonKind, script};
 use macro_deck_ui::fill;
 

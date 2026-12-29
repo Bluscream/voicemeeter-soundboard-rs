@@ -5,6 +5,8 @@ use std::sync::Arc;
 use eframe::egui::{Align2, Color32, FontId, Galley, Painter, Pos2, epaint::TextShape, vec2};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::paint::whole;
+
 const ELLIPSIS: &str = "…";
 
 /// Where the text goes.
@@ -33,7 +35,7 @@ pub(crate) fn text(painter: &Painter, ring: Ring, text: &str, size: f32) -> bool
     let mut letters = Vec::new();
     // A slightly smaller font beats cutting the text.
     for scale in [1.0, 0.88, 0.76] {
-        letters = lay_out(painter, text.trim(), size * scale);
+        letters = lay_out(painter, text.trim(), whole(size * scale));
         let widths = measure(&letters);
         if let Some(split) = split(&widths, max) {
             line(painter, ring, &letters[..split], true);
@@ -42,7 +44,7 @@ pub(crate) fn text(painter: &Painter, ring: Ring, text: &str, size: f32) -> bool
         }
     }
 
-    let dots = lay_out(painter, ELLIPSIS, size * 0.76);
+    let dots = lay_out(painter, ELLIPSIS, whole(size * 0.76));
     let top = last_space_within(&measure(&letters), max);
     let (first, rest) = letters.split_at(top);
     let rest = trim_start(rest);

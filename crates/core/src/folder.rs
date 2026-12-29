@@ -5,11 +5,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
-use wayvr_soundboard_core::Library;
-/// File extensions that count as sounds.
-pub use wayvr_soundboard_core::library::EXTENSIONS;
 
 use crate::board::{Button, ButtonColor};
+use crate::library::Library;
 use crate::script;
 
 /// Copying files raises many events; the folder is rescanned once it has been quiet this long.
@@ -19,8 +17,8 @@ const QUIET: Duration = Duration::from_millis(300);
 #[non_exhaustive]
 pub enum FolderError {
     #[error("the sound folder could not be read")]
-    Scan(#[from] wayvr_soundboard_core::Error),
-    #[error("changes to the sound folder cannot be followed")]
+    Scan(#[from] crate::library::NotADirectory),
+    #[error("changes to the sound folder are not followed: {0}")]
     Watch(#[from] notify::Error),
 }
 
@@ -31,12 +29,15 @@ pub struct Group {
     pub buttons: Vec<Button>,
 }
 
+/// A folder of this name is only a container: its subfolders become the groups.
+const CONTAINER: &str = "Sounds";
+
 /// Scans `root` once.
 ///
 /// # Errors
 /// Returns an error when the folder does not exist.
 pub fn scan(root: &Path) -> Result<Vec<Group>, FolderError> {
-    let library = wayvr_soundboard_core::scan(&[root.to_path_buf()], &[])?;
+    let library = crate::library::scan(&[root.to_path_buf()], &[CONTAINER.to_owned()])?;
     Ok(groups(&library))
 }
 
@@ -91,33 +92,33 @@ fn has_symbol(text: &str) -> bool {
 #[derive(Debug)]
 pub struct FolderWatch {
     // Dropping the watcher closes the channel, which ends the scanning thread.
-    _watcher: notify::RecommendedWatcher,
+    _watcher: Option<notify::RecommendedWatcher>,
 }
 
 impl FolderWatch {
     /// Scans `root` in the background now and after every change, passing each result to
-    /// `on_scan`.
-    ///
-    /// # Errors
-    /// Returns an error when the folder cannot be watched.
+    /// `on_scan`. A folder that can be read but not watched is still scanned once; the second
+    /// value then tells why.
     pub fn start(
         root: PathBuf,
         on_scan: impl Fn(Result<Vec<Group>, FolderError>) + Send + 'static,
-    ) -> Result<Self, FolderError> {
+    ) -> (Self, Option<FolderError>) {
         let (tx, rx) = mpsc::channel();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                match event {
-                    // Playing a sound reads the file, which must not trigger a rescan.
-                    Ok(event) if matches!(event.kind, EventKind::Access(_)) => {}
-                    Ok(_) => {
-                        // The receiver only goes away together with this watcher.
-                        let _ = tx.send(());
-                    }
-                    Err(e) => log::warn!("watching the sound folder: {e}"),
+        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            match event {
+                // Playing a sound reads the file, which must not trigger a rescan.
+                Ok(event) if matches!(event.kind, EventKind::Access(_)) => {}
+                Ok(_) => {
+                    // The receiver only goes away together with this watcher.
+                    let _ = tx.send(());
                 }
-            })?;
-        watcher.watch(&root, RecursiveMode::Recursive)?;
+                Err(e) => log::warn!("watching the sound folder: {e}"),
+            }
+        })
+        .and_then(|mut watcher| {
+            watcher.watch(&root, RecursiveMode::Recursive)?;
+            Ok(watcher)
+        });
         std::thread::spawn(move || {
             on_scan(scan(&root));
             while rx.recv().is_ok() {
@@ -125,7 +126,11 @@ impl FolderWatch {
                 on_scan(scan(&root));
             }
         });
-        Ok(Self { _watcher: watcher })
+        let (watcher, problem) = match watcher {
+            Ok(watcher) => (Some(watcher), None),
+            Err(e) => (None, Some(e.into())),
+        };
+        (Self { _watcher: watcher }, problem)
     }
 }
 
@@ -148,9 +153,10 @@ mod tests {
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("a.mp3"), b"")?;
         let (tx, rx) = mpsc::channel();
-        let _watch = FolderWatch::start(dir.path().to_path_buf(), move |r| {
+        let (_watch, problem) = FolderWatch::start(dir.path().to_path_buf(), move |r| {
             let _ = tx.send(r.map(|g| g.iter().map(|g| g.buttons.len()).sum::<usize>()));
-        })?;
+        });
+        assert!(problem.is_none(), "{problem:?}");
         let wait = Duration::from_secs(10);
         assert_eq!(rx.recv_timeout(wait)??, 1);
         std::fs::create_dir(dir.path().join("More"))?;

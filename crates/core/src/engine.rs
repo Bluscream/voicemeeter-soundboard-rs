@@ -2,8 +2,12 @@
 
 use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
+use std::time::Duration;
+
+use rodio::{Decoder, Source};
 
 use crate::backend::{Backends, OutputSettings};
+use crate::script;
 
 /// What the engine last reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,9 +17,23 @@ pub enum Status {
     Failed(String),
 }
 
+/// Reported after every command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// The script this is about; `None` for a change of the settings.
+    pub id: Option<ScriptId>,
+    pub status: Status,
+    /// How long the sound takes that the script started, if it started one.
+    pub length: Option<Duration>,
+}
+
+/// Tells the scripts given to one [`Engine`] apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptId(u64);
+
 enum Command {
     Configure(OutputSettings),
-    Run(String),
+    Run(ScriptId, String),
 }
 
 /// Handle to the worker thread. Dropping it stops playback and signs out of Voicemeeter.
@@ -23,29 +41,44 @@ enum Command {
 pub struct Engine {
     commands: Option<Sender<Command>>,
     worker: Option<JoinHandle<()>>,
+    next_id: u64,
 }
 
 impl Engine {
-    /// Starts the worker. `on_status` is called on the worker thread after every command.
-    pub fn start(settings: OutputSettings, on_status: impl Fn(Status) + Send + 'static) -> Self {
+    /// Starts the worker. `on_event` is called on the worker thread after every command.
+    pub fn start(settings: OutputSettings, on_event: impl Fn(Event) + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {
             let mut backends = Backends::new(settings);
-            on_status(status(backends.connect()));
+            let changed = |result| Event {
+                id: None,
+                status: status(result),
+                length: None,
+            };
+            on_event(changed(backends.connect()));
             for command in rx {
-                let result = match command {
+                on_event(match command {
                     Command::Configure(settings) => {
                         backends.configure(settings);
-                        backends.connect()
+                        changed(backends.connect())
                     }
-                    Command::Run(script) => backends.run(&script),
-                };
-                on_status(status(result));
+                    Command::Run(id, script) => {
+                        let result = backends.run(&script);
+                        // Read afterwards, so that it does not delay the sound.
+                        let length = result.as_ref().ok().and_then(|_| sound_length(&script));
+                        Event {
+                            id: Some(id),
+                            status: status(result),
+                            length,
+                        }
+                    }
+                });
             }
         });
         Self {
             commands: Some(tx),
             worker: Some(worker),
+            next_id: 0,
         }
     }
 
@@ -53,11 +86,15 @@ impl Engine {
         self.send(Command::Configure(settings));
     }
 
-    /// Queues a script; does nothing for an empty one.
-    pub fn run(&self, script: &str) {
-        if !script.trim().is_empty() {
-            self.send(Command::Run(script.to_owned()));
+    /// Queues a script. `None` for an empty one, which is ignored.
+    pub fn run(&mut self, script: &str) -> Option<ScriptId> {
+        if script.trim().is_empty() {
+            return None;
         }
+        let id = ScriptId(self.next_id);
+        self.next_id += 1;
+        self.send(Command::Run(id, script.to_owned()));
+        Some(id)
     }
 
     fn send(&self, command: Command) {
@@ -67,6 +104,19 @@ impl Engine {
             log::error!("the playback thread has stopped");
         }
     }
+}
+
+/// Length of the sound that `script` starts. Voicemeeter does not tell when a sound ends, so
+/// this is the only way to know for every output.
+fn sound_length(script: &str) -> Option<Duration> {
+    if !script::plays(script) {
+        return None;
+    }
+    let path = script::sound_file(script)?;
+    let file = std::fs::File::open(&path)
+        .inspect_err(|e| log::warn!("{}: {e}", path.display()))
+        .ok()?;
+    Decoder::try_from(file).ok()?.total_duration()
 }
 
 impl Drop for Engine {
@@ -93,14 +143,13 @@ mod tests {
     use super::*;
     use crate::backend::{BackendKind, VbanSettings};
     use std::net::UdpSocket;
-    use std::time::Duration;
 
     #[test]
     fn scripts_reach_the_backend_in_order() -> Result<(), Box<dyn std::error::Error>> {
         let receiver = UdpSocket::bind("127.0.0.1:0")?;
         receiver.set_read_timeout(Some(Duration::from_secs(5)))?;
         let (tx, rx) = mpsc::channel();
-        let engine = Engine::start(
+        let mut engine = Engine::start(
             OutputSettings {
                 kind: BackendKind::Vban,
                 vban: VbanSettings {
@@ -124,11 +173,39 @@ mod tests {
         }
         // Only now: Windows can discard datagrams in flight when the sending socket closes.
         drop(engine);
-        let statuses: Vec<Status> = rx.iter().collect();
-        assert_eq!(statuses.len(), 3, "connect plus two scripts");
+        let events: Vec<Event> = rx.iter().collect();
+        assert_eq!(events.len(), 3, "connect plus two scripts");
         assert!(
-            statuses.iter().all(|s| matches!(s, Status::Ready(_))),
-            "{statuses:?}"
+            events.iter().all(|e| matches!(e.status, Status::Ready(_))),
+            "{events:?}"
+        );
+        assert_eq!(events[0].id, None);
+        assert_ne!(events[1].id, events[2].id);
+        Ok(())
+    }
+
+    #[test]
+    fn reads_the_length_of_a_sound() -> Result<(), Box<dyn std::error::Error>> {
+        // Half a second of silence: 8000 mono samples per second, 16 bits each.
+        let samples = [0_u8; 8000];
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(36_u32.wrapping_add(8000).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(8000_u32.to_le_bytes());
+        wav.extend(16000_u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(8000_u32.to_le_bytes());
+        wav.extend(samples);
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("ä 💣.wav");
+        std::fs::write(&path, wav)?;
+
+        let script = crate::script::play(&path).ok_or("unusable path")?;
+        assert_eq!(sound_length(&script), Some(Duration::from_millis(500)));
+        assert_eq!(sound_length(crate::script::STOP), None);
+        assert_eq!(
+            sound_length("Recorder.load=\"/missing\";Recorder.play=1"),
+            None
         );
         Ok(())
     }

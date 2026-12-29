@@ -1,18 +1,9 @@
-//! Settings both apps have, and the form for them.
+//! The form for the settings that both apps have.
 
-use eframe::egui::{ComboBox, DragValue, Grid, Slider, TextEdit, Ui};
-use macro_deck_core::{BackendKind, GridSpec, LocalSettings, OutputSettings, VbanSettings};
-use serde::{Deserialize, Serialize};
+use eframe::egui::{Checkbox, ComboBox, DragValue, Grid, Slider, TextEdit, Ui};
+use macro_deck_core::{BackendKind, DeckSettings, LocalSettings, OutputSettings, VbanSettings};
 
 const DEFAULT_PER_PAGE: usize = 40;
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DeckSettings {
-    pub always_on_top: bool,
-    pub layout: GridSpec,
-    pub output: OutputSettings,
-}
 
 /// Shows the form. `devices` are the audio outputs to choose from.
 pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String]) {
@@ -28,9 +19,6 @@ pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String])
             ui.add(DragValue::new(per_page).range(1..=500));
             ui.end_row();
         }
-        ui.label("Smallest button width");
-        ui.add(Slider::new(&mut layout.min_width, 60.0..=280.0).step_by(1.0));
-        ui.end_row();
         ui.label("Gap between buttons");
         ui.add(Slider::new(&mut layout.gap, 0.0..=40.0).step_by(1.0));
         ui.end_row();
@@ -39,6 +27,13 @@ pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String])
         ui.end_row();
     });
     ui.checkbox(&mut settings.always_on_top, "Always on top");
+    #[cfg(feature = "gpu")]
+    {
+        ui.checkbox(&mut settings.gpu, "Draw with the graphics card");
+        ui.weak(
+            "Changes at the next start. Needs far more memory; try it if the picture has errors.",
+        );
+    }
 
     ui.separator();
     ui.heading("Sound output");
@@ -47,10 +42,11 @@ pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String])
         .width(260.0)
         .selected_text(output.kind.name())
         .show_ui(ui, |ui| {
-            for kind in BackendKind::AVAILABLE {
-                ui.selectable_value(&mut output.kind, *kind, kind.name());
+            for kind in BackendKind::ALL {
+                ui.selectable_value(&mut output.kind, kind, kind.name());
             }
         });
+    stop_others(ui, output);
     match output.kind {
         BackendKind::Voicemeeter => {
             ui.weak(
@@ -60,6 +56,18 @@ pub(crate) fn form(ui: &mut Ui, settings: &mut DeckSettings, devices: &[String])
         }
         BackendKind::Vban => vban(ui, &mut output.vban),
         BackendKind::Local => local(ui, &mut output.local, devices),
+    }
+}
+
+fn stop_others(ui: &mut Ui, output: &mut OutputSettings) {
+    const LABEL: &str = "Stop other sounds when playing a new one";
+    if matches!(output.kind, BackendKind::Voicemeeter | BackendKind::Vban) {
+        // Shown but fixed; the user's choice for the other outputs is kept.
+        ui.add_enabled(false, Checkbox::new(&mut true, LABEL))
+            .on_disabled_hover_text("Voicemeeter's recorder can only play one sound at a time.");
+        ui.weak("Always on here: Voicemeeter's recorder plays one sound at a time. To overlap sounds, use the built-in player and send to a Voicemeeter input.");
+    } else {
+        ui.checkbox(&mut output.stop_others, LABEL);
     }
 }
 
@@ -109,7 +117,6 @@ fn local(ui: &mut Ui, local: &mut LocalSettings, devices: &[String]) {
         percent(ui, &mut local.listen_volume, 1.5);
         ui.end_row();
     });
-    ui.checkbox(&mut local.overlap, "Let sounds overlap");
 }
 
 fn device(ui: &mut Ui, id: &str, chosen: &mut String, none: &str, devices: &[String]) {

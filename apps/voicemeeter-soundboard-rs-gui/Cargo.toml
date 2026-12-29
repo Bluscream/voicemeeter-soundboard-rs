@@ -1,20 +1,29 @@
 [package]
-name = "voicemeeter-soundboard-rs"
+name = "voicemeeter-soundboard-rs-gui"
 description = "Soundboard that builds itself from a folder of sound files."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+publish = false
 
 [lints]
 workspace = true
+
+[features]
+default = ["gpu"]
+# Adds the setting to draw with OpenGL instead of on the CPU.
+gpu = ["macro-deck-ui/gpu"]
 
 [dependencies]
 macro-deck-core.workspace = true
 macro-deck-ui.workspace = true
 anyhow.workspace = true
+clap.workspace = true
 eframe.workspace = true
 log.workspace = true
 rfd.workspace = true
 serde.workspace = true
+
+[build-dependencies]
+winresource.workspace = true

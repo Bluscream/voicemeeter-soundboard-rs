@@ -1,14 +1,15 @@
 //! A stand-in for Voicemeeter's recorder that plays files itself: once into a virtual
 //! microphone ("send") and once to your own speakers ("listen").
 
-use std::path::{Path, PathBuf};
+use std::io::BufReader;
+use std::path::Path;
 
 use rodio::cpal::traits::HostTrait;
 use rodio::{Decoder, Device, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player};
 use serde::{Deserialize, Serialize};
 
 use super::BackendError;
-use crate::script::{RecorderCommand, statements};
+use super::recorder::{self, Recorder, Tape};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -19,8 +20,6 @@ pub struct LocalSettings {
     /// Device you hear. Empty for the system default.
     pub listen_device: String,
     pub listen_volume: f32,
-    /// Let sounds overlap. Off, a new sound replaces the last one, as in Voicemeeter.
-    pub overlap: bool,
 }
 
 impl Default for LocalSettings {
@@ -30,7 +29,6 @@ impl Default for LocalSettings {
             send_volume: 1.0,
             listen_device: String::new(),
             listen_volume: 1.0,
-            overlap: false,
         }
     }
 }
@@ -83,21 +81,21 @@ impl Output {
         })
     }
 
-    fn play(&mut self, path: &Path, overlap: bool) -> Result<(), BackendError> {
+    fn play(&mut self, path: &Path, looped: bool) -> Result<(), BackendError> {
         let failed = |reason: String| BackendError::Playback {
             path: path.to_path_buf(),
             reason,
         };
         let file = std::fs::File::open(path).map_err(|e| failed(e.to_string()))?;
-        let sound = Decoder::try_from(file).map_err(|e| failed(e.to_string()))?;
-        if overlap {
-            self.playing.retain(|p| !p.empty());
-        } else {
-            self.playing.clear();
-        }
+        self.playing.retain(|p| !p.empty());
         let player = Player::connect_new(self.sink.mixer());
         player.set_volume(self.volume);
-        player.append(sound);
+        if looped {
+            let sound = Decoder::new_looped(BufReader::new(file));
+            player.append(sound.map_err(|e| failed(e.to_string()))?);
+        } else {
+            player.append(Decoder::try_from(file).map_err(|e| failed(e.to_string()))?);
+        }
         self.playing.push(player);
         Ok(())
     }
@@ -111,10 +109,14 @@ impl Output {
 }
 
 pub(super) struct Local {
+    outputs: Outputs,
+    tape: Tape,
+}
+
+struct Outputs {
     settings: LocalSettings,
     listen: Output,
     send: Option<Output>,
-    loaded: Option<PathBuf>,
 }
 
 impl Local {
@@ -125,53 +127,57 @@ impl Local {
             Some(Output::open(&settings.send_device, settings.send_volume)?)
         };
         Ok(Self {
-            listen: Output::open(&settings.listen_device, settings.listen_volume)?,
-            send,
-            loaded: None,
-            settings,
+            outputs: Outputs {
+                listen: Output::open(&settings.listen_device, settings.listen_volume)?,
+                send,
+                settings,
+            },
+            tape: Tape::default(),
         })
     }
 
     /// Applies volume changes without interrupting playback. `false` means the devices changed
     /// and must be reopened.
     pub(super) fn update(&mut self, settings: &LocalSettings) -> bool {
-        if settings.send_device != self.settings.send_device
-            || settings.listen_device != self.settings.listen_device
+        let outputs = &mut self.outputs;
+        if settings.send_device != outputs.settings.send_device
+            || settings.listen_device != outputs.settings.listen_device
         {
             return false;
         }
-        self.listen.set_volume(settings.listen_volume);
-        if let Some(send) = &mut self.send {
+        outputs.listen.set_volume(settings.listen_volume);
+        if let Some(send) = &mut outputs.send {
             send.set_volume(settings.send_volume);
         }
-        self.settings = settings.clone();
+        outputs.settings = settings.clone();
         true
     }
 
-    pub(super) fn run(&mut self, script: &str) -> Result<String, BackendError> {
-        for statement in statements(script) {
-            match RecorderCommand::parse(statement) {
-                Some(RecorderCommand::Load(path)) => self.loaded = Some(path),
-                Some(RecorderCommand::Play) => {
-                    if let Some(path) = &self.loaded {
-                        for output in self.send.iter_mut().chain([&mut self.listen]) {
-                            output.play(path, self.settings.overlap)?;
-                        }
-                    }
-                }
-                Some(RecorderCommand::Stop) => {
-                    for output in self.send.iter_mut().chain([&mut self.listen]) {
-                        output.playing.clear();
-                    }
-                }
-                None => return Err(BackendError::NeedsVoicemeeter(statement.to_owned())),
-            }
-        }
-        Ok(if self.send.is_some() {
-            format!("Built-in player, sending to {}", self.settings.send_device)
+    pub(super) fn run(&mut self, script: &str, stop_others: bool) -> Result<String, BackendError> {
+        recorder::run(&mut self.outputs, &mut self.tape, script, stop_others)?;
+        Ok(if self.outputs.send.is_some() {
+            format!(
+                "Built-in player, sending to {}",
+                self.outputs.settings.send_device
+            )
         } else {
             "Built-in player, only you can hear it".into()
         })
+    }
+}
+
+impl Recorder for Outputs {
+    fn play(&mut self, path: &Path, looped: bool) -> Result<(), BackendError> {
+        for output in self.send.iter_mut().chain([&mut self.listen]) {
+            output.play(path, looped)?;
+        }
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        for output in self.send.iter_mut().chain([&mut self.listen]) {
+            output.playing.clear();
+        }
     }
 }
 

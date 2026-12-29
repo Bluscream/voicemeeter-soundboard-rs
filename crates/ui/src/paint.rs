@@ -41,6 +41,8 @@ pub(crate) struct Look {
     pub(crate) hovered: bool,
     /// Held down or switched on.
     pub(crate) lit: bool,
+    /// Glow of a button whose sound plays, from 0 to 1.
+    pub(crate) pulse: f32,
     pub(crate) focused: bool,
 }
 
@@ -56,12 +58,14 @@ pub(crate) fn button(
     rounding: f32,
 ) -> bool {
     let painter = ui.painter_at(outline.rect.expand(1.0));
-    let outline = if look.lit {
+    // Only the background moves. Text that follows it would need its letters in a new size for
+    // every frame, and egui keeps them all in memory.
+    let moved = if look.lit {
         outline.shrink(1.5)
     } else {
-        outline
+        outline.shrink(outline.rect.size().min_elem() * 0.03 * look.pulse)
     };
-    background(&painter, outline, button.color, look);
+    background(&painter, moved, button.color, look);
     if rounding < ROUND_FACE {
         straight_face(&painter, outline, button)
     } else {
@@ -74,13 +78,13 @@ pub(crate) fn button(
 fn straight_face(painter: &Painter, outline: Outline, button: &Button) -> bool {
     let height = outline.rect.height();
     // 0.29 of the radius is how far a rounded corner reaches into the button.
-    let pad = (height * 0.07).clamp(4.0, 12.0) + outline.radius * 0.29;
+    let pad = (height * 0.07).clamp(3.0, 12.0) + outline.radius * 0.29;
     let inner = outline.rect.shrink(pad);
     let mut cut = false;
     let mut top = inner.top();
 
     if !button.name.is_empty() {
-        let size = (height * 0.25).clamp(13.0, 48.0);
+        let size = whole((height * 0.25).clamp(13.0_f32.min(height * 0.3), 48.0));
         let galley = painter.layout_job(limited(&button.name, size, inner.width(), 1));
         cut |= galley.elided;
         let used = galley.size().y;
@@ -91,11 +95,21 @@ fn straight_face(painter: &Painter, outline: Outline, button: &Button) -> bool {
     let size = text_size(height);
     let hotkey_space = if button.hotkey.is_empty() { 0.0 } else { size };
     let room = inner.bottom() - hotkey_space - top;
-    // Line height is about 1.3 times the font size; always draw at least one line.
-    let lines = (1..=6_u8)
-        .take_while(|&n| n == 1 || f32::from(n) * size * 1.3 <= room)
-        .count();
-    let galley = painter.layout_job(limited(&button.subname, size, inner.width(), lines));
+    let fitted = |size: f32| {
+        // Line height is about 1.3 times the font size; always draw at least one line.
+        let lines = (1..=6_u8)
+            .take_while(|&n| n == 1 || f32::from(n) * size * 1.3 <= room)
+            .count();
+        painter.layout_job(limited(&button.subname, size, inner.width(), lines))
+    };
+    // A slightly smaller font beats cutting the text.
+    let mut galley = fitted(size);
+    for scale in [0.88, 0.76] {
+        if !galley.elided {
+            break;
+        }
+        galley = fitted(whole(size * scale));
+    }
     cut |= galley.elided;
     painter.galley(pos2(inner.left(), top), galley, Color32::WHITE);
     hotkey(
@@ -129,9 +143,9 @@ fn round_face(painter: &Painter, outline: Outline, button: &Button, bend: f32) -
     let (name_size, rows) = if is_icon {
         (room * 0.95, 1)
     } else {
-        ((room * 0.5).clamp(11.0, 40.0), 2)
+        ((room * 0.5).clamp(11.0_f32.min(room * 0.8), 40.0), 2)
     };
-    let mut job = limited(&button.name, name_size, room * 1.9, rows);
+    let mut job = limited(&button.name, whole(name_size), room * 1.9, rows);
     job.halign = Align::Center;
     let name = painter.layout_job(job);
     cut |= name.elided;
@@ -148,8 +162,15 @@ fn round_face(painter: &Painter, outline: Outline, button: &Button, bend: f32) -
     cut
 }
 
+/// Rounds a font size. Without this, resizing the window would fill the memory with the same
+/// letters in countless sizes.
+pub(crate) fn whole(size: f32) -> f32 {
+    size.round().max(1.0)
+}
+
 fn text_size(height: f32) -> f32 {
-    (height * 0.13).clamp(11.0, 22.0)
+    // A larger share on small buttons keeps the text readable.
+    whole((height * 0.13).clamp(11.0_f32.min(height * 0.2), 22.0))
 }
 
 fn hotkey(painter: &Painter, pos: Pos2, anchor: Align2, button: &Button, size: f32) {
@@ -158,7 +179,7 @@ fn hotkey(painter: &Painter, pos: Pos2, anchor: Align2, button: &Button, size: f
             pos,
             anchor,
             &button.hotkey,
-            FontId::proportional(size * 0.85),
+            FontId::proportional(whole(size * 0.85)),
             Color32::from_white_alpha(150),
         );
     }
@@ -184,6 +205,7 @@ fn background(painter: &Painter, outline: Outline, color: ButtonColor, look: Loo
     } else {
         0.0
     };
+    let brighten = f32::max(brighten, look.pulse * 0.45);
     if brighten > 0.0 {
         top = top.lerp_to_gamma(Color32::WHITE, brighten);
         bottom = bottom.lerp_to_gamma(Color32::WHITE, brighten);
@@ -210,10 +232,17 @@ fn background(painter: &Painter, outline: Outline, color: ButtonColor, look: Loo
     painter.add(Shape::mesh(mesh));
 
     // Also smooths the jagged edge of the mesh.
-    let edge = bottom.lerp_to_gamma(Color32::WHITE, if look.focused { 0.9 } else { 0.25 });
+    let edge = bottom.lerp_to_gamma(
+        Color32::WHITE,
+        if look.focused {
+            0.9
+        } else {
+            0.25 + 0.7 * look.pulse
+        },
+    );
     painter.add(Shape::closed_line(
         outline.shrink(0.5).points(),
-        Stroke::new(1.0, edge),
+        Stroke::new(1.0 + 1.5 * look.pulse, edge),
     ));
     let shine = rect.shrink2(vec2(outline.radius, 1.5));
     painter.hline(

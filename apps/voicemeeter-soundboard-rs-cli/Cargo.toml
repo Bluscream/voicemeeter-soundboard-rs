@@ -1,0 +1,24 @@
+[package]
+name = "voicemeeter-soundboard-rs-cli"
+description = "Plays sound files through Voicemeeter from the command line."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+macro-deck-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+env_logger.workspace = true
+log.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

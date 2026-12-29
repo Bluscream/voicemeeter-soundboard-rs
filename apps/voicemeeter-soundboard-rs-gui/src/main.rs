@@ -1,21 +1,64 @@
 //! A soundboard that builds itself from a folder of sound files.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
+use anyhow::Context as _;
+use clap::Parser;
+use clap::builder::{OsStringValueParser, TypedValueParser as _};
 use eframe::egui::{self, CentralPanel, Panel, TextEdit};
-use macro_deck_core::Button;
+use macro_deck_core::args::DeckArgs;
 use macro_deck_core::folder::{FolderError, FolderWatch, Group};
-use macro_deck_ui::{Deck, DeckSettings, Saver};
+use macro_deck_core::settings::SOUNDBOARD;
+use macro_deck_core::store::Override;
+use macro_deck_core::{Button, DeckSettings};
+use macro_deck_ui::{Deck, Saver, parse_arguments};
 use serde::{Deserialize, Serialize};
 
+const ICON: &[u8] = include_bytes!("../assets/icon.png");
+
+const TITLE: &str = "Voicemeeter Soundboard";
+
+/// A soundboard that builds itself from a folder of sound files.
+#[derive(Debug, Parser)]
+#[command(
+    version,
+    after_help = "To play a file without a window, use voicemeeter-soundboard-rs-cli."
+)]
+struct Cli {
+    /// Folder with sounds to open, for this run.
+    #[arg(value_name = "FOLDER", value_parser = OsStringValueParser::new().map(unquoted))]
+    path: Option<PathBuf>,
+    /// The same as a named option.
+    #[arg(long, value_parser = OsStringValueParser::new().map(unquoted), conflicts_with = "path")]
+    folder: Option<PathBuf>,
+    /// Tab to open; empty for all sounds.
+    #[arg(long, value_name = "NAME")]
+    tab: Option<String>,
+    #[command(flatten)]
+    deck: DeckArgs,
+}
+
+impl Cli {
+    fn overrides(&self) -> anyhow::Result<Vec<Override>> {
+        let mut all = self.deck.overrides();
+        if let Some(folder) = self.folder.as_ref().or(self.path.as_ref()) {
+            let text = folder.to_str().context("the path is not valid Unicode")?;
+            all.push(Override::set("folder", text.into()));
+        }
+        if let Some(tab) = &self.tab {
+            let tab = Some(tab.clone()).filter(|t| !t.is_empty());
+            all.push(Override::new("tab", tab.map(Into::into)));
+        }
+        Ok(all)
+    }
+}
+
 fn main() -> anyhow::Result<()> {
-    macro_deck_ui::run(
-        "voicemeeter-soundboard-rs",
-        "Voicemeeter Soundboard",
-        Soundboard::new,
-    )
+    let cli: Cli = parse_arguments(TITLE);
+    macro_deck_ui::run(SOUNDBOARD, TITLE, ICON, &cli.overrides()?, Soundboard::new)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -25,6 +68,12 @@ struct Config {
     /// Name of the open tab; `None` shows every sound.
     tab: Option<String>,
     deck: DeckSettings,
+}
+
+impl AsRef<DeckSettings> for Config {
+    fn as_ref(&self) -> &DeckSettings {
+        &self.deck
+    }
 }
 
 type Scan = Result<Vec<Group>, FolderError>;
@@ -37,9 +86,13 @@ struct Soundboard {
     source: Option<(FolderWatch, Receiver<Scan>)>,
     groups: Vec<Group>,
     search: String,
+    /// Folder path being typed on the empty page.
+    typed_folder: String,
     /// The buttons of the open tab that match the search.
     shown: Vec<Button>,
     error: String,
+    /// Why changes to the folder are not followed, if they are not.
+    notice: String,
 }
 
 impl Soundboard {
@@ -51,10 +104,17 @@ impl Soundboard {
             source: None,
             groups: Vec::new(),
             search: String::new(),
+            typed_folder: String::new(),
             shown: Vec::new(),
             error: String::new(),
+            notice: String::new(),
         };
-        app.open_folder(&cc.egui_ctx);
+        match &app.config.folder {
+            Some(folder) if !folder.is_dir() => {
+                app.error = format!("The folder {} was not found.", folder.display());
+            }
+            _ => app.open_folder(&cc.egui_ctx),
+        }
         app
     }
 
@@ -63,21 +123,20 @@ impl Soundboard {
         self.source = None;
         self.groups.clear();
         self.error.clear();
+        self.notice.clear();
         self.filter();
         let Some(folder) = self.config.folder.clone() else {
             return;
         };
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
-        let watch = FolderWatch::start(folder, move |scan| {
+        let (watch, problem) = FolderWatch::start(folder, move |scan| {
             // Fails only when another folder was opened meanwhile.
             let _ = tx.send(scan);
             ctx.request_repaint();
         });
-        match watch {
-            Ok(watch) => self.source = Some((watch, rx)),
-            Err(e) => self.error = format!("{e}."),
-        }
+        self.source = Some((watch, rx));
+        self.notice = problem.map(|e| format!(" {e}.")).unwrap_or_default();
     }
 
     fn choose_folder(&mut self, ctx: &egui::Context, folder: PathBuf) {
@@ -161,6 +220,29 @@ impl Soundboard {
         }
     }
 
+    /// Also takes a typed path: the system's folder dialog refuses folders on drives that
+    /// Windows cannot list, even when the folder itself is readable.
+    fn empty_page(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(ui.available_height() * 0.4);
+            ui.label(self.empty_text());
+            if !self.search.is_empty() {
+                return;
+            }
+            let input = TextEdit::singleline(&mut self.typed_folder)
+                .hint_text("Or paste a folder path here and press Enter")
+                .desired_width(360.0);
+            let entered =
+                ui.add(input).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let path = PathBuf::from(self.typed_folder.trim().trim_matches('"'));
+            if entered && path.is_dir() {
+                self.choose_folder(ui.ctx(), path);
+            } else if entered {
+                self.error = "This folder cannot be opened.".into();
+            }
+        });
+    }
+
     /// Shown instead of the grid when there is nothing to show.
     fn empty_text(&self) -> &str {
         if !self.error.is_empty() {
@@ -178,6 +260,7 @@ impl Soundboard {
 impl eframe::App for Soundboard {
     fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_scans();
+        self.deck.update();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -192,7 +275,11 @@ impl eframe::App for Soundboard {
         Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         Panel::bottom("status").show(ui, |ui| {
             let extra = if self.error.is_empty() {
-                format!("{} sounds", self.shown.len())
+                format!(
+                    "{} sounds. Right-click: loop. Middle-click: show the file and copy its path.{}",
+                    self.shown.len(),
+                    self.notice
+                )
             } else {
                 self.error.clone()
             };
@@ -200,9 +287,9 @@ impl eframe::App for Soundboard {
         });
         CentralPanel::default().show(ui, |ui| {
             if self.shown.is_empty() {
-                ui.centered_and_justified(|ui| ui.label(self.empty_text()));
-            } else {
-                self.deck.show_grid(ui, &self.config.deck, &self.shown);
+                self.empty_page(ui);
+            } else if let Some(index) = self.deck.show_grid(ui, &self.config.deck, &self.shown) {
+                self.deck.toggle_loop(&self.shown[index]);
             }
         });
 
@@ -213,11 +300,25 @@ impl eframe::App for Soundboard {
             self.error = e;
         }
     }
+}
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+impl Drop for Soundboard {
+    fn drop(&mut self) {
+        if self.deck.has_unapplied(&self.config.deck) {
+            self.saver.mark_dirty();
+        }
         if let Err(e) = self.saver.save(&self.config) {
             log::error!("{e}");
         }
+    }
+}
+
+/// Windows reads the end of `"D:\Sounds\"` as an escaped quote and passes `D:\Sounds"`. A quote
+/// is not allowed in Windows paths, so it can only come from that.
+fn unquoted(folder: OsString) -> PathBuf {
+    match folder.to_str() {
+        Some(text) => text.trim_end_matches('"').into(),
+        None => folder.into(),
     }
 }
 
@@ -239,6 +340,19 @@ fn matching(groups: &[Group], tab: Option<&str>, search: &str) -> Vec<Button> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_lines() -> Result<(), clap::Error> {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["app"], args].concat());
+        let folder = Some(PathBuf::from("D:/My Sounds"));
+        assert_eq!(parse(&["--folder", "D:/My Sounds"])?.folder, folder);
+        assert_eq!(parse(&["--folder=D:/My Sounds"])?.folder, folder);
+        // Regression: --folder "D:\Audio\" in a shortcut arrived with a quote at the end.
+        assert_eq!(parse(&["--folder", "D:/My Sounds\""])?.folder, folder);
+
+        assert!(parse(&["--folder"]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn tabs_and_search_combine() {

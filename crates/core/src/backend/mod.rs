@@ -2,11 +2,8 @@
 //! program's own player.
 
 mod local;
+mod recorder;
 mod vban;
-#[cfg(windows)]
-mod voicemeeter;
-#[cfg(not(windows))]
-#[path = "voicemeeter_unsupported.rs"]
 mod voicemeeter;
 
 use std::path::PathBuf;
@@ -16,24 +13,23 @@ use serde::{Deserialize, Serialize};
 pub use local::{LocalSettings, output_devices};
 pub use vban::VbanSettings;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+use crate::script::{RecorderCommand, statements};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BackendKind {
     /// Voicemeeter's own recorder through its Remote API, exactly like `MacroButtons`.
+    #[default]
     Voicemeeter,
     /// Scripts sent over the network to Voicemeeter on another PC.
     Vban,
-    /// Plays the files itself, for systems without Voicemeeter.
+    /// Plays the files itself. The only one that can overlap sounds.
     Local,
 }
 
 impl BackendKind {
-    /// The kinds that can work on this system.
-    pub const AVAILABLE: &[Self] = if cfg!(windows) {
-        &[Self::Voicemeeter, Self::Vban, Self::Local]
-    } else {
-        &[Self::Vban, Self::Local]
-    };
+    /// All kinds, the usual one first.
+    pub const ALL: [Self; 3] = [Self::Voicemeeter, Self::Vban, Self::Local];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -45,18 +41,25 @@ impl BackendKind {
     }
 }
 
-impl Default for BackendKind {
-    fn default() -> Self {
-        Self::AVAILABLE[usize::from(!cfg!(windows))]
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputSettings {
     pub kind: BackendKind,
+    /// A new sound replaces the ones that are playing. Voicemeeter's recorder always does that.
+    pub stop_others: bool,
     pub vban: VbanSettings,
     pub local: LocalSettings,
+}
+
+impl Default for OutputSettings {
+    fn default() -> Self {
+        Self {
+            kind: BackendKind::default(),
+            stop_others: true,
+            vban: VbanSettings::default(),
+            local: LocalSettings::default(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -126,12 +129,19 @@ impl Backends {
 
     /// Runs a script on the selected backend and describes that backend.
     pub(crate) fn run(&mut self, script: &str) -> Result<String, BackendError> {
+        let stop_others = self.settings.stop_others;
         match self.settings.kind {
             BackendKind::Voicemeeter => {
                 let backend = match &mut self.voicemeeter {
                     Some(open) => open,
                     empty => empty.insert(voicemeeter::Voicemeeter::connect()?),
                 };
+                if let Some(path) = missing_file(script) {
+                    return Err(BackendError::Playback {
+                        path,
+                        reason: "the file does not exist".into(),
+                    });
+                }
                 backend.run(script)
             }
             BackendKind::Vban => {
@@ -146,8 +156,19 @@ impl Backends {
                     Some(open) => open,
                     empty => empty.insert(local::Local::open(self.settings.local.clone())?),
                 };
-                backend.run(script)
+                backend.run(script, stop_others)
             }
         }
     }
+}
+
+/// A file that `script` loads but that does not exist. Voicemeeter itself does not report it.
+fn missing_file(script: &str) -> Option<PathBuf> {
+    statements(script)
+        .into_iter()
+        .filter_map(RecorderCommand::parse)
+        .find_map(|command| match command {
+            RecorderCommand::Load(path) if !path.is_file() => Some(path),
+            _ => None,
+        })
 }

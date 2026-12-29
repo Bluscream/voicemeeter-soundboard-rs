@@ -6,8 +6,9 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/Bluscream/voicemeeter-soundboard-rs"
+# Required by egui.
 rust-version = "1.95"
-publish = false
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -16,33 +17,51 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [workspace.lints.rust]
-# Not "forbid": one function in core's Voicemeeter backend has to call the C DLL.
+# Not "forbid": one function in core has to call the Voicemeeter DLL.
 unsafe_code = "deny"
 
 [workspace.dependencies]
 macro-deck-core = { path = "crates/core" }
 macro-deck-ui = { path = "crates/ui" }
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ctrlc = { version = "3", features = ["termination"] }
 directories = "6"
-# glow instead of the default wgpu: smaller binary and faster start for a flat 2D grid.
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
-env_logger = "0.11"
+# Drawn on the CPU, see [patch.crates-io] below: a graphics driver alone takes some 80 MB of memory
+# in every program that uses it, which is far more than these apps need for a flat 2D grid.
+# The `gpu` feature of the apps adds a setting for OpenGL, which loads the driver only when it is on.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "software", "persistence", "system_fonts"] }
+env_logger = { version = "0.11", default-features = false }
 global-hotkey = "0.11"
 log = "0.4"
 notify = "9"
+opener = { version = "0.9", features = ["reveal"] }
 rfd = "0.18"
-rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "vorbis", "wav"] }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"
 toml = "0.9"
-unicode-segmentation = "1.14"
-# Not on crates.io; pinned to the v0.2.0 line so its panel changes cannot break this build.
-wayvr-soundboard-core = { git = "https://github.com/Bluscream/wayvr-soundboard", rev = "1a2f47d2b0ea4777348162877daa35dd9faf8ed0" }
+unicode-segmentation = "1.12"
+voicemeeter = "0.4"
+walkdir = "2"
+winresource = "0.1"
 
 [profile.release]
 strip = true
 lto = "thin"
-codegen-units = 1
-panic = "abort"
+
+# egui itself has no CPU renderer. This fork of 0.38.1 adds one and keeps the rest of eframe. Pinned,
+# because it is one person's work; go back to the official crates once they can do this.
+[patch.crates-io]
+ecolor = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+eframe = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+egui = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+egui-winit = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+egui_glow = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+egui-wgpu = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+egui_system_font_provider = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+emath = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+epaint = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }
+epaint_default_fonts = { git = "https://github.com/aufkrawall/egui-clearcpu", rev = "65c52b1f5a0f8c227b84dff30a2be303df73aea4" }

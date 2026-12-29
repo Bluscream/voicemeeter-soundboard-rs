@@ -90,6 +90,14 @@ pub struct Button {
     pub hotkey: String,
 }
 
+impl Button {
+    /// Both lines of text in one, for places without room for the button.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!("{} {}", self.subname, self.name).trim().to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
